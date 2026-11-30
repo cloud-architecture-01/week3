@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>컴융 길잡이 | 컴퓨터융합학부 학사 안내 챗봇</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --ink: #1d2433; --muted: #667085; --line: #e3e7ee;
+    --brand: #1f4e9c; --brand-soft: #e9f0fb; --warn-bg: #f4f5f7; --cite: #1f4e9c;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.6;
+  }
+  .app { max-width: 860px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
+  header { padding: 22px 20px 12px; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+  .filters {
+    display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+    margin: 0 20px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .filters label { font-size: 13.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .filters select {
+    font: inherit; color: var(--ink); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  }
+  .filters .applied { margin-left: auto; font-size: 13px; color: var(--brand); }
+  main { flex: 1; padding: 16px 20px 8px; display: flex; flex-direction: column; gap: 14px; }
+  .welcome { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .welcome h2 { margin: 0 0 6px; font-size: 16px; }
+  .welcome p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font: inherit; font-size: 13.5px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid #c9d6ee; background: var(--brand-soft); color: var(--brand);
+  }
+  .chip:hover { background: #dce7f8; }
+  .msg { display: flex; }
+  .msg.user { justify-content: flex-end; }
+  .bubble { max-width: 82%; padding: 12px 15px; border-radius: var(--radius); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+  .user .bubble { background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
+  .bot .bubble { background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .bot.unanswerable .bubble { background: var(--warn-bg); color: #3d4655; }
+  .cite {
+    display: inline-block; min-width: 18px; padding: 0 4px; margin: 0 1px; border-radius: 4px;
+    font-size: 11.5px; line-height: 17px; text-align: center; vertical-align: 2px;
+    background: var(--brand-soft); color: var(--cite); font-weight: 600; text-decoration: none;
+  }
+  .sources { margin-top: 12px; display: grid; gap: 8px; }
+  .sources h3 { margin: 4px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .source { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fbfcfe; white-space: normal; }
+  .source.flash { outline: 2px solid var(--brand); }
+  .source .top { display: flex; gap: 8px; align-items: baseline; }
+  .source .num { font-weight: 700; color: var(--brand); font-size: 13px; flex-shrink: 0; white-space: nowrap; }
+  .source a, .source .title { font-weight: 600; color: var(--ink); text-decoration: none; }
+  .source a:hover { text-decoration: underline; }
+  .source .meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .source .snippet { font-size: 13px; color: #475467; margin-top: 6px; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .typing { color: var(--muted); font-size: 14px; }
+  .typing::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  form {
+    position: sticky; bottom: 0; display: flex; gap: 10px; padding: 12px 20px 18px;
+    background: linear-gradient(to top, var(--bg) 75%, rgba(245, 246, 248, 0));
+  }
+  textarea {
+    flex: 1; font: inherit; resize: none; height: 52px; padding: 13px 14px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  textarea:focus, select:focus { outline: 2px solid #b8cbee; border-color: var(--brand); }
+  button.send {
+    font: inherit; font-weight: 600; padding: 0 20px; border: 0; border-radius: var(--radius);
+    background: var(--brand); color: #fff; cursor: pointer;
+  }
+  button.send:disabled { background: #9aaccc; cursor: default; }
+  footer { text-align: center; font-size: 12px; color: var(--muted); padding: 0 20px 16px; }
+  @media (max-width: 600px) {
+    .bubble { max-width: 92%; }
+    .filters .applied { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>컴융 길잡이</h1>
+    <p>충남대학교 컴퓨터융합학부 학사 공지, 장학금, 졸업 요건을 학교 문서 근거와 함께 안내합니다.</p>
+  </header>
+
+  <div class="filters" aria-label="학적 정보">
+    <label>입학 연도
+      <select id="year"></select>
+    </label>
+    <label>주전공 여부
+      <select id="stype">
+        <option value="주전공">주전공</option>
+        <option value="복수전공">복수전공</option>
+        <option value="편입">편입</option>
+      </select>
+    </label>
+    <span class="applied" id="applied"></span>
+  </div>
+
+  <main id="log" aria-live="polite">
+    <section class="welcome" id="welcome">
+      <h2>무엇이 궁금하신가요?</h2>
+      <p>입학 연도와 주전공 여부를 먼저 고른 뒤 질문하면, 해당 학번에 적용되는 문서에서 답을 찾습니다.</p>
+      <div class="chips" id="chips"></div>
+    </section>
+  </main>
+
+  <form id="form">
+    <textarea id="q" placeholder="질문을 입력하세요" maxlength="500" aria-label="질문"></textarea>
+    <button class="send" id="send" type="submit">보내기</button>
+  </form>
+  <footer>학생 실습 프로젝트입니다. 답변은 참고용이며, 최종 확인은 원문과 학과사무실에서 해 주세요.</footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var API = (window.CNU_API_BASE || "") + "/api/chat";
+  var SUGGESTED = [
+    "졸업하려면 몇 학점을 이수해야 하나요?",
+    "이번 학기 수강신청 기간은 언제인가요?",
+    "교내 장학금은 어떻게 신청하나요?",
+    "휴학은 어떻게 신청하나요?"
+  ];
+  var log = document.getElementById("log");
+  var form = document.getElementById("form");
+  var q = document.getElementById("q");
+  var send = document.getElementById("send");
+  var yearSel = document.getElementById("year");
+  var typeSel = document.getElementById("stype");
+  var applied = document.getElementById("applied");
+  var sessionId = null;
+  var msgCount = 0;
+
+  function store(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+  function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+  var thisYear = new Date().getFullYear();
+  for (var y = thisYear; y >= thisYear - 8; y--) {
+    var o = document.createElement("option");
+    o.value = String(y); o.textContent = y + "학번";
+    yearSel.appendChild(o);
+  }
+  if (load("cnu_year")) yearSel.value = load("cnu_year");
+  if (load("cnu_stype")) typeSel.value = load("cnu_stype");
+
+  function showApplied() {
+    applied.textContent = "적용 중인 필터: " + yearSel.value + "학번, " + typeSel.value;
+    store("cnu_year", yearSel.value);
+    store("cnu_stype", typeSel.value);
+  }
+  yearSel.addEventListener("change", showApplied);
+  typeSel.addEventListener("change", showApplied);
+  showApplied();
+
+  var chips = document.getElementById("chips");
+  SUGGESTED.forEach(function (text) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = text;
+    b.addEventListener("click", function () { ask(text); });
+    chips.appendChild(b);
+  });
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function scrollDown() { window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }
+
+  // 답변 텍스트의 [1] 같은 번호를 출처 카드로 이동하는 작은 링크로 바꿉니다. (HTML은 그대로 넣지 않습니다)
+  function renderAnswer(container, text, prefix) {
+    var parts = text.split(/(\[\d+\])/);
+    parts.forEach(function (p) {
+      var m = p.match(/^\[(\d+)\]$/);
+      if (m) {
+        var a = el("a", "cite", m[1]);
+        a.href = "#" + prefix + "-" + m[1];
+        a.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          var target = document.getElementById(prefix + "-" + m[1]);
+          if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "center" });
+            target.classList.add("flash");
+            setTimeout(function () { target.classList.remove("flash"); }, 1200);
+          }
+        });
+        container.appendChild(a);
+      } else if (p) {
+        container.appendChild(document.createTextNode(p));
+      }
+    });
+  }
+
+  function renderSources(bubble, sources, prefix) {
+    if (!sources || !sources.length) return;
+    var wrap = el("div", "sources");
+    wrap.appendChild(el("h3", null, "출처"));
+    sources.forEach(function (s) {
+      var card = el("div", "source");
+      card.id = prefix + "-" + s.n;
+      var top = el("div", "top");
+      top.appendChild(el("span", "num", "[" + s.n + "]"));
+      if (s.url) {
+        var a = el("a", null, s.title);
+        a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        top.appendChild(a);
+      } else {
+        top.appendChild(el("span", "title", s.title));
+      }
+      card.appendChild(top);
+      var meta = [s.category, s.posted_at ? "게시일 " + s.posted_at : "", s.page ? s.page + "쪽" : ""]
+        .filter(Boolean).join(" | ");
+      if (meta) card.appendChild(el("div", "meta", meta));
+      if (s.snippet) {
+        var cut = s.snippet.length >= 180 ? "…" : "";
+        card.appendChild(el("div", "snippet", "“" + s.snippet + cut + "”"));
+      }
+      wrap.appendChild(card);
+    });
+    bubble.appendChild(wrap);
+  }
+
+  function addUser(text) {
+    var row = el("div", "msg user");
+    row.appendChild(el("div", "bubble", text));
+    log.appendChild(row);
+  }
+
+  function addBot() {
+    var row = el("div", "msg bot");
+    var bubble = el("div", "bubble");
+    bubble.appendChild(el("span", "typing", "학교 문서에서 관련 자료를 찾는 중"));
+    row.appendChild(bubble);
+    log.appendChild(row);
+    return { row: row, bubble: bubble };
+  }
+
+  function ask(text) {
+    text = (text || "").trim();
+    if (!text || send.disabled) return;
+    var welcome = document.getElementById("welcome");
+    if (welcome) welcome.remove();
+    addUser(text);
+    q.value = "";
+    send.disabled = true;
+    var bot = addBot();
+    var prefix = "m" + (++msgCount);
+    scrollDown();
+
+    fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question: text,
+        admission_year: Number(yearSel.value),
+        student_type: typeSel.value,
+        session_id: sessionId
+      })
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (!res.ok) throw new Error(data.error || ("서버 오류 (" + res.status + ")"));
+          return data;
+        });
+      })
+      .then(function (data) {
+        sessionId = data.session_id || sessionId;
+        bot.bubble.textContent = "";
+        if (!data.answerable) bot.row.classList.add("unanswerable");
+        var body = el("div");
+        renderAnswer(body, data.answer || "", prefix);
+        bot.bubble.appendChild(body);
+        renderSources(bot.bubble, data.sources, prefix);
+        if (data.answerable) bot.bubble.appendChild(el("div", "note", "번호를 누르면 근거 문서로 이동합니다. 최종 확인은 원문에서 해 주세요."));
+      })
+      .catch(function (err) {
+        bot.row.classList.add("unanswerable");
+        bot.bubble.textContent = "답변을 가져오지 못했습니다. " + err.message;
+      })
+      .finally(function () {
+        send.disabled = false;
+        q.focus();
+        scrollDown();
+      });
+  }
+
+  form.addEventListener("submit", function (ev) { ev.preventDefault(); ask(q.value); });
+  q.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); ask(q.value); }
+  });
+})();
+</script>
+</body>
+</html>

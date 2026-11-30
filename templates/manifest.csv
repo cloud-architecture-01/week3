@@ -1,0 +1,6 @@
+file,title,category,source_url,posted_at,admission_from,admission_to,student_type
+# 아래 행은 작성 예시입니다. 파일을 docs/ 아래에 넣고, 행 맨 앞의 # 을 지운 뒤 값을 실제 문서에 맞게 고칩니다.
+# academic/2022_curriculum.pdf,2022학년도 충남대학교 교육과정,학사,https://plus.cnu.ac.kr/Upl/hub/academic/2022_book.pdf,20220301,2022,2022,전체
+# scholarship/2026-1_scholarship_notice.pdf,2026학년도 1학기 교내 장학금 신청 안내,장학,[게시글 주소],20260105,2000,2100,전체
+# graduation/transfer_graduation.pdf,편입생 졸업 요건 안내,졸업,[게시글 주소],20250301,2000,2100,편입
+# faq/faq.md,컴퓨터융합학부 자주 묻는 질문 (직접 작성),FAQ,[근거 문서 주소],20261130,2000,2100,전체

@@ -1,0 +1,39 @@
+# SAM build 결과
+.aws-sam/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# 자격 증명과 비밀 값: 절대 커밋하지 않습니다
+.env
+.env.*
+*.pem
+credentials
+.aws/
+
+# 학교 문서 원본과 자동 생성 metadata는 저장소에 올리지 않습니다 (manifest.csv와 FAQ만 커밋)
+docs/**/*.pdf
+docs/**/*.hwp
+docs/**/*.hwpx
+docs/**/*.doc
+docs/**/*.docx
+docs/**/*.xls
+docs/**/*.xlsx
+docs/**/*.html
+docs/**/*.metadata.json
+# 학교 페이지를 옮겨 적은 Markdown도 원본과 같이 취급합니다 (직접 작성한 FAQ만 커밋)
+docs/academic/*.md
+docs/scholarship/*.md
+docs/graduation/*.md
+docs/regulation/*.md
+
+# Claude Code 개인 설정
+.claude/settings.local.json
+
+# OS, 편집기
+.DS_Store
+.idea/
+.vscode/

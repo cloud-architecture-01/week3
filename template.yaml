@@ -1,0 +1,339 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  cnu-cc-guide (컴융 길잡이) 3주차 MVP.
+  문서 버킷, S3 Vectors, Bedrock Knowledge Base, 질문 답변 API, 웹 화면(CloudFront)을 한 번에 배포합니다.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: dev
+  ModelId:
+    Type: String
+    Description: >
+      답변 생성에 쓸 Claude inference profile ID.
+      aws bedrock list-inference-profiles --region ap-northeast-2 로 확인합니다.
+    Default: global.anthropic.claude-haiku-4-5-20251001-v1:0
+  MinScore:
+    Type: String
+    Description: 검색 결과를 근거로 인정할 최소 관련도 점수 (0~1). CloudWatch log의 top_scores를 보고 조정합니다.
+    Default: "0.35"
+  ContactText:
+    Type: String
+    Description: 답변할 수 없을 때 안내할 문의처
+    Default: 컴퓨터융합학부 학과사무실 또는 학부 홈페이지 공지사항 게시판으로 문의해 주세요.
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 29
+    Tags:
+      project: cnu-cc-guide
+
+Resources:
+  # ---------------- 저장소 ----------------
+  DocsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub cnu-cc-guide-docs-${AWS::AccountId}
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  VectorBucket:
+    Type: AWS::S3Vectors::VectorBucket
+    Properties:
+      VectorBucketName: !Sub cnu-cc-guide-vectors-${AWS::AccountId}
+
+  VectorIndex:
+    Type: AWS::S3Vectors::Index
+    Properties:
+      VectorBucketArn: !GetAtt VectorBucket.VectorBucketArn
+      IndexName: cnu-cc-guide-index
+      DataType: float32
+      Dimension: 1024
+      DistanceMetric: cosine
+      MetadataConfiguration:
+        # Knowledge Base가 청크 본문을 이 key에 저장합니다. 만든 뒤에는 바꿀 수 없습니다.
+        NonFilterableMetadataKeys:
+          - AMAZON_BEDROCK_TEXT
+          - AMAZON_BEDROCK_METADATA
+
+  ChatTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cnu-cc-guide-chat
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: session_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: session_id
+          KeyType: HASH
+        - AttributeName: created_at
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # ---------------- Knowledge Base ----------------
+  KnowledgeBaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*
+      Policies:
+        - PolicyName: cnu-cc-guide-kb
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadDocs
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DocsBucket.Arn
+              - Sid: ReadDocObjects
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${DocsBucket.Arn}/*
+              - Sid: Embed
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0
+              - Sid: VectorStore
+                Effect: Allow
+                Action:
+                  - s3vectors:PutVectors
+                  - s3vectors:GetVectors
+                  - s3vectors:DeleteVectors
+                  - s3vectors:QueryVectors
+                  - s3vectors:GetIndex
+                Resource: !GetAtt VectorIndex.IndexArn
+
+  KnowledgeBase:
+    Type: AWS::Bedrock::KnowledgeBase
+    Properties:
+      Name: cnu-cc-guide-kb
+      Description: 충남대학교 컴퓨터융합학부 학사, 장학, 졸업 문서
+      RoleArn: !GetAtt KnowledgeBaseRole.Arn
+      KnowledgeBaseConfiguration:
+        Type: VECTOR
+        VectorKnowledgeBaseConfiguration:
+          EmbeddingModelArn: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0
+          EmbeddingModelConfiguration:
+            BedrockEmbeddingModelConfiguration:
+              Dimensions: 1024
+              EmbeddingDataType: FLOAT32
+      StorageConfiguration:
+        Type: S3_VECTORS
+        S3VectorsConfiguration:
+          IndexArn: !GetAtt VectorIndex.IndexArn
+
+  DocsDataSource:
+    Type: AWS::Bedrock::DataSource
+    Properties:
+      Name: cnu-cc-guide-docs
+      KnowledgeBaseId: !Ref KnowledgeBase
+      DataSourceConfiguration:
+        Type: S3
+        S3Configuration:
+          BucketArn: !GetAtt DocsBucket.Arn
+          InclusionPrefixes:
+            - raw/
+      VectorIngestionConfiguration:
+        ChunkingConfiguration:
+          ChunkingStrategy: FIXED_SIZE
+          FixedSizeChunkingConfiguration:
+            MaxTokens: 500
+            OverlapPercentage: 20
+
+  # ---------------- API ----------------
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: cnu-cc-guide-api
+      StageName: !Ref StageName
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+
+  HealthLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/cnu-cc-guide-health
+      RetentionInDays: 14
+
+  ChatLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/cnu-cc-guide-chat
+      RetentionInDays: 14
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: HealthLogGroup
+    Properties:
+      FunctionName: cnu-cc-guide-health
+      CodeUri: src/health/
+      Handler: app.handler
+      MemorySize: 128
+      Timeout: 5
+      Environment:
+        Variables:
+          STAGE: !Ref StageName
+      Events:
+        Health:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /api/health
+            Method: get
+
+  ChatFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatLogGroup
+    Properties:
+      FunctionName: cnu-cc-guide-chat
+      CodeUri: src/chat/
+      Handler: app.handler
+      Environment:
+        Variables:
+          KB_ID: !Ref KnowledgeBase
+          MODEL_ID: !Ref ModelId
+          TABLE_NAME: !Ref ChatTable
+          MIN_SCORE: !Ref MinScore
+          CONTACT_TEXT: !Ref ContactText
+      Policies:
+        - Statement:
+            - Sid: RetrieveFromKnowledgeBase
+              Effect: Allow
+              Action: bedrock:Retrieve
+              Resource: !GetAtt KnowledgeBase.KnowledgeBaseArn
+            - Sid: InvokeClaudeOnly
+              Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*anthropic.claude-*
+                - arn:aws:bedrock:*::foundation-model/anthropic.claude-*
+            - Sid: WriteChatLog
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt ChatTable.Arn
+      Events:
+        Chat:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /api/chat
+            Method: post
+
+  # ---------------- 웹 화면 ----------------
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub cnu-cc-guide-web-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  WebOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: cnu-cc-guide-web-oac
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: cnu-cc-guide web + api
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        PriceClass: PriceClass_200
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: api
+            DomainName: !Sub ${Api}.execute-api.${AWS::Region}.amazonaws.com
+            OriginPath: !Sub /${StageName}
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols:
+                - TLSv1.2
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+          Compress: true
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${WebBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+Outputs:
+  SiteUrl:
+    Description: 서비스 접속 주소
+    Value: !Sub https://${Distribution.DomainName}
+  ApiUrl:
+    Description: API Gateway 주소 (직접 호출용)
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com/${StageName}
+  DocsBucketName:
+    Value: !Ref DocsBucket
+  WebBucketName:
+    Value: !Ref WebBucket
+  DistributionId:
+    Value: !Ref Distribution
+  KnowledgeBaseId:
+    Value: !Ref KnowledgeBase
+  DataSourceId:
+    Value: !GetAtt DocsDataSource.DataSourceId
