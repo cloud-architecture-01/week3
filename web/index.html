@@ -261,22 +261,32 @@
     var prefix = "m" + (++msgCount);
     scrollDown();
 
-    fetch(API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        question: text,
-        admission_year: Number(yearSel.value),
-        student_type: typeSel.value,
-        session_id: sessionId
-      })
-    })
-      .then(function (res) {
-        return res.json().catch(function () { return {}; }).then(function (data) {
-          if (!res.ok) throw new Error(data.error || ("서버 오류 (" + res.status + ")"));
-          return data;
+    var payload = JSON.stringify({
+      question: text,
+      admission_year: Number(yearSel.value),
+      student_type: typeSel.value,
+      session_id: sessionId
+    });
+
+    // 계정의 Lambda 동시 실행 한도(10)를 넘으면 API Gateway가 본문 없는 500이나 429를 돌려줍니다.
+    // 이런 일시적인 몰림 오류는 1.5초 뒤 한 번만 다시 시도합니다. (4주차 운영 점검)
+    function post(attempt) {
+      return fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload })
+        .then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            if (res.ok) return data;
+            var busy = res.status === 429 || res.status >= 500;
+            if (busy && !data.error && attempt === 0) {
+              return new Promise(function (r) { setTimeout(r, 1500); }).then(function () { return post(1); });
+            }
+            throw new Error(data.error || (busy
+              ? "지금 질문이 많이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해 주세요. (" + res.status + ")"
+              : "요청을 처리하지 못했습니다. (" + res.status + ")"));
+          });
         });
-      })
+    }
+
+    post(0)
       .then(function (data) {
         sessionId = data.session_id || sessionId;
         bot.bubble.textContent = "";

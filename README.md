@@ -22,6 +22,7 @@ docs/ ──> S3 문서 버킷 raw/ ──> Knowledge Base 수집 작업 (Titan 
 | templates/ | manifest.csv, FAQ 작성 양식, 문서 준비 가이드 |
 | tests/ | handler 테스트, 대표 질문 목록 |
 | DEBUGGING.md | 오류 기록 |
+| reports/ | 4주차 운영 점검 결과 (트래픽, 지표, 답변 품질 검토) |
 
 ## Knowledge Base 문서 (2026-11-30 수집, 33개)
 | 분류 | 개수 | 내용 | 출처 |
@@ -64,6 +65,20 @@ bash scripts/deploy_web.sh
 
 # 5. 대표 질문 실행 (결과는 results/ 에 저장)
 python scripts/ask.py
+```
+
+## 모니터링 (4주차)
+- CloudWatch 대시보드 `cnu-cc-guide`: API 요청 수, 4XX/5XX, 응답 시간(p50, p90), 답변 가능/불가, 검색과 답변 생성 시간, 관련도 점수, Lambda 호출과 throttle, CloudFront 요청 수, 경보 상태, 최근 질문을 한 화면에서 봅니다. 주소는 stack Outputs의 `DashboardUrl`입니다.
+- 사용자 지정 지표(namespace `CnuCcGuide`): Lambda가 CloudWatch Embedded Metric Format으로 log를 남기면 CloudWatch가 log에서 지표를 만듭니다. PutMetricData 권한이 필요 없습니다.
+- 경보 4개: `cnu-cc-guide-api-5xx`, `cnu-cc-guide-chat-errors`, `cnu-cc-guide-slow-p90`(p90 8초 초과), `cnu-cc-guide-no-answer-rate`(5분 답변 불가 40% 초과). 알림 대상(SNS)은 붙이지 않았습니다.
+- Logs Insights 저장 쿼리: `cnu-cc-guide/최근 질문`, `답변 불가 질문`, `느린 요청과 단계별 시간`, `오류`. log의 질문은 학번과 전화번호를 가린 뒤 남깁니다.
+
+```bash
+# 트래픽 발생 (질문 세트 tests/questions_week4.csv, 결과는 results/traffic-*.jsonl)
+python scripts/traffic.py --label round1 --passes 3 --minutes 30
+# 결과 요약과 CloudWatch 지표 집계 (시각은 한국 시간)
+python scripts/analyze_traffic.py results/traffic-round1-*.jsonl
+python scripts/metrics_summary.py --start 2026-12-03T18:10 --end 2026-12-03T18:42
 ```
 
 ## 자주 생기는 문제
